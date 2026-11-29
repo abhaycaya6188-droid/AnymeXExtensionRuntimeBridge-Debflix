@@ -401,7 +401,7 @@ object CloudStreamExtensionLoader {
             ?: error("Unsupported executeStandard function shape")
         invoke.isAccessible = true
 
-        withTimeout(60000L) {
+        withTimeout(22000L) {
             suspendCoroutineUninterceptedOrReturn<Unit> { continuation ->
                 try {
                     invoke.invoke(action, extractors, data, subtitleCallback, linkCallback, continuation)
@@ -522,7 +522,7 @@ object CloudStreamExtensionLoader {
         val origCl = Thread.currentThread().contextClassLoader
         try {
             Thread.currentThread().contextClassLoader = api.javaClass.classLoader
-            withTimeout(120000L) {
+            withTimeout(22000L) {
                 val methods = CloudStreamSourceMethods(api)
                 methods.loadLinksStream(url) { link ->
                     onLinkFound(gson.toJson(link))
