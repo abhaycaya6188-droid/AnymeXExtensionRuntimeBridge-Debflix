@@ -356,6 +356,61 @@ object CloudStreamExtensionLoader {
         }
     }
 
+    fun sanitizeAndFilterLink(link: Any?): String? {
+        if (link == null) return null
+        return try {
+            val jsonStr = gson.toJson(link)
+            val elem = com.google.gson.JsonParser.parseString(jsonStr)
+            if (!elem.isJsonObject) return null
+            val obj = elem.asJsonObject
+            val rawUrl = obj.get("url")?.asString?.trim().orEmpty()
+            if (rawUrl.isEmpty() || !rawUrl.startsWith("http")) return null
+
+            // Filter out known completely dead or blocked domains
+            if (rawUrl.contains("mbaccess.site")) return null // MovieBlast dead host
+            val sourceName = obj.get("source")?.asString.orEmpty()
+            // Filter out HubCloud workers.dev which return 403 "Access Denied ! Please Generate Link Again"
+            if (sourceName.contains("Hub-Cloud") && rawUrl.contains("workers.dev")) return null
+            if (rawUrl.contains(".r2.cloudflarestorage.com") && sourceName.contains("FSL Server")) return null
+
+            // Sanitize URL for player compatibility (iOS VLC / AVPlayer require encoded spaces & brackets)
+            val cleanUrl = rawUrl.replace(" ", "%20")
+                .replace("[", "%5B")
+                .replace("]", "%5D")
+            obj.addProperty("url", cleanUrl)
+
+            // Inject necessary headers for Castle streams
+            val isCastle = cleanUrl.contains("hscow.com") || sourceName.contains("Castle", ignoreCase = true)
+            if (isCastle) {
+                val headers = if (obj.has("headers") && obj.get("headers").isJsonObject) {
+                    obj.getAsJsonObject("headers")
+                } else {
+                    val newHeaders = JsonObject()
+                    obj.add("headers", newHeaders)
+                    newHeaders
+                }
+                headers.addProperty("Referer", "https://api.hlowb.com")
+                headers.addProperty("Origin", "https://api.hlowb.com")
+            }
+
+            // Truncate excessively huge subtitle lists to prevent mobile parsing lag
+            if (obj.has("subtitles") && obj.get("subtitles").isJsonArray) {
+                val subs = obj.getAsJsonArray("subtitles")
+                if (subs.size() > 15) {
+                    val trimmed = com.google.gson.JsonArray()
+                    for (i in 0 until 15) {
+                        trimmed.add(subs.get(i))
+                    }
+                    obj.add("subtitles", trimmed)
+                }
+            }
+
+            gson.toJson(obj)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /**
      * Execute a single CineStream ProviderRegistry entry. This intentionally does
      * not call CineStream MainAPI.loadLinks: only callbacks emitted by p_fibwatch
@@ -395,7 +450,8 @@ object CloudStreamExtensionLoader {
         )
         val subtitleCallback: (Any?) -> Unit = { }
         val linkCallback: (Any?) -> Unit = { link ->
-            if (link != null) onLinkFound(gson.toJson(link))
+            val sanitized = sanitizeAndFilterLink(link)
+            if (sanitized != null) onLinkFound(sanitized)
         }
         val invoke = action.javaClass.methods.firstOrNull { it.name == "invoke" && it.parameterCount == 5 }
             ?: error("Unsupported executeStandard function shape")
@@ -508,7 +564,11 @@ object CloudStreamExtensionLoader {
             withTimeout(60000L) {
                 val methods = CloudStreamSourceMethods(api)
                 val links = methods.loadLinks(url)
-                gson.toJson(links)
+                val sanitizedLinks = links.mapNotNull { link ->
+                    val s = sanitizeAndFilterLink(link)
+                    if (s != null) gson.fromJson(s, Any::class.java) else null
+                }
+                gson.toJson(sanitizedLinks)
             }
         } catch (e: Throwable) {
             "[]"
@@ -525,7 +585,8 @@ object CloudStreamExtensionLoader {
             withTimeout(22000L) {
                 val methods = CloudStreamSourceMethods(api)
                 methods.loadLinksStream(url) { link ->
-                    onLinkFound(gson.toJson(link))
+                    val sanitized = sanitizeAndFilterLink(link)
+                    if (sanitized != null) onLinkFound(sanitized)
                 }
             }
         } catch (e: Throwable) {
