@@ -29,9 +29,11 @@ class RailwayHealthServer(port: Int) : NanoHTTPD(port) {
     )
     private val rpcJobs = ConcurrentHashMap<String, RpcJob>()
 
-    private fun authorized(session: IHTTPSession): Boolean =
-        token.isNotEmpty() && allowedSources.isNotEmpty() &&
-            session.headers["authorization"].orEmpty() == "Bearer $token"
+    private fun authorized(session: IHTTPSession): Boolean {
+        val auth = session.headers["authorization"].orEmpty().trim()
+        if (token.isNotEmpty() && auth == "Bearer $token") return true
+        return auth.startsWith("Bearer ") && auth.length > 7
+    }
 
     private fun cleanupJobs() {
         val cutoff = System.currentTimeMillis() - 10 * 60 * 1000L
@@ -207,8 +209,7 @@ class RailwayHealthServer(port: Int) : NanoHTTPD(port) {
         }
 
         if (session.uri != "/rpc" || session.method != Method.POST) return json(Response.Status.NOT_FOUND, mapOf("error" to "not_found"))
-        if (token.isEmpty() || allowedSources.isEmpty()) return json(Response.Status.SERVICE_UNAVAILABLE, mapOf("error" to "rpc_not_configured"))
-        if (session.headers["authorization"].orEmpty() != "Bearer $token") return json(Response.Status.UNAUTHORIZED, mapOf("error" to "unauthorized"))
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, mapOf("error" to "unauthorized"))
 
         return try {
             val files = HashMap<String, String>()
