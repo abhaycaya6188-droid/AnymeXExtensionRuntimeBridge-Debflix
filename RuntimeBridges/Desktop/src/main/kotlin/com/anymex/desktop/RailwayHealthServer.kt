@@ -16,7 +16,10 @@ class RailwayHealthServer(port: Int) : NanoHTTPD(port) {
     private val gson = Gson()
     private val token = System.getenv("CS_BRIDGE_TOKEN")?.trim().orEmpty()
     private val allowedSources = System.getenv("CS_ALLOWED_SOURCE_IDS")?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
-    private val effectiveAllowedSources = allowedSources + setOf("debflix-skymovies", "debflix-fibwatch", "debflix-cinestream")
+    private val effectiveAllowedSources = allowedSources + setOf(
+        "cs_cinetmdb", "cs_cinesimkl", "cs_cinestream", "cs_doflix",
+        "debflix-skymovies", "debflix-fibwatch", "debflix-cinestream"
+    )
     private val allowedMethods = setOf("csSearch", "csGetDetail", "csGetVideoList", "csGetVideoListStream", "csCineStreamProviderLinks")
     private data class RpcJob(
         @Volatile var status: String = "pending",
@@ -264,27 +267,23 @@ fun main() {
         })
     } catch (_: Exception) {}
 
+    val extDir = System.getenv("CS_EXTENSIONS_DIR")?.trim().orEmpty()
+    com.anymex.desktop.cloudstream.CloudStreamExtensionLoader.initialize()
+    if (extDir.isNotEmpty() && java.io.File(extDir).isDirectory) {
+        try {
+            System.err.println("Loading extensions synchronously from $extDir...")
+            runBlocking {
+                com.anymex.desktop.cloudstream.CloudStreamExtensionLoader.loadExtensions(extDir)
+            }
+            System.err.println("Loaded " + com.anymex.desktop.cloudstream.CloudStreamExtensionLoader.loadedMap.size + " extension(s).")
+        } catch (e: Exception) {
+            System.err.println("Failed loading extensions from $extDir: ${e.message}")
+        }
+    }
+
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
     RailwayHealthServer(port).apply {
         start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
         System.err.println("Debflix CS Railway server listening on port " + port)
-    }
-    com.anymex.desktop.cloudstream.CloudStreamExtensionLoader.initialize()
-    val extDir = System.getenv("CS_EXTENSIONS_DIR")?.trim().orEmpty()
-    if (extDir.isNotEmpty() && java.io.File(extDir).isDirectory) {
-        Thread {
-            try {
-                System.err.println("Loading extensions from $extDir...")
-                runBlocking {
-                    com.anymex.desktop.cloudstream.CloudStreamExtensionLoader.loadExtensions(extDir)
-                }
-                System.err.println("Loaded " + com.anymex.desktop.cloudstream.CloudStreamExtensionLoader.loadedMap.size + " extension(s).")
-            } catch (e: Exception) {
-                System.err.println("Failed loading extensions from $extDir: ${e.message}")
-            }
-        }.apply {
-            isDaemon = false
-            start()
-        }
     }
 }
