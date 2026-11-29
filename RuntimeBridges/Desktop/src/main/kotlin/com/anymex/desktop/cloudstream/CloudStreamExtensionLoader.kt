@@ -369,8 +369,9 @@ object CloudStreamExtensionLoader {
             // Filter out known completely dead or blocked domains
             if (rawUrl.contains("mbaccess.site")) return null // MovieBlast dead host
             val sourceName = obj.get("source")?.asString.orEmpty()
-            // Filter out HubCloud workers.dev which return 403 "Access Denied ! Please Generate Link Again"
+            // Filter out IP/ASN-locked providers that reject non-server IPs with 403
             if (sourceName.contains("Hub-Cloud") && rawUrl.contains("workers.dev")) return null
+            if (rawUrl.contains("acek-cdn.com") || sourceName.contains("VidHide", ignoreCase = true)) return null
             if (rawUrl.contains(".r2.cloudflarestorage.com") && sourceName.contains("FSL Server")) return null
 
             // Sanitize URL for player compatibility (iOS VLC / AVPlayer require encoded spaces & brackets)
